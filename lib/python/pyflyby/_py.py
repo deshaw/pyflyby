@@ -971,41 +971,56 @@ _enable_postmortem_debugger = None
 
 def _hidden(f: types.FrameType) -> bool:
     """
-    Predicate for _filter_te
+    Predicate for _filter_te_by_mutation
     """
     return bool(
         f.f_locals.get("__tracebackhide__") or f.f_globals.get("__tracebackhide__")
     )
 
 
-def _filter_te(
+def _filter_te_by_mutation(
     te: traceback.TracebackException,
     exc: BaseException,
     tb: types.TracebackType | None,
-    seen: set[int],
 ) -> None:
     """
     Warning: Mutating arguments function
 
-    Recursively filter out frames from stacked exceptions
-    (group exception to do later) where ``__tracebackhide__`` is ``True``
+    Filter out frames from stacked exceptions (``__cause__``, ``__context__``
+    and members of exception groups) where ``__tracebackhide__`` is ``True``.
+
+    This is iterative, not recursive, so long exception chains cannot hit the
+    recursion limit.
     """
-    seen.add(id(te))
-    frames = []
-    while tb is not None:
-        frames.append(tb.tb_frame)
-        tb = tb.tb_next
-    if len(frames) == len(te.stack):
-        keep = [not _hidden(f) for f in frames[:-1]] + [True]
-        te.stack = traceback.StackSummary.from_list(
-            [fs for fs, k in zip(te.stack, keep) if k]
-        )
-    for sub_te, sub_exc in (
-        (te.__cause__, exc.__cause__),
-        (te.__context__, exc.__context__),
-    ):
-        if sub_te is not None and sub_exc is not None and id(sub_te) not in seen:
-            _filter_te(sub_te, sub_exc, sub_exc.__traceback__, seen)
+    seen: set[int] = set()
+    todo = [(te, exc, tb)]
+    while todo:
+        te, exc, tb = todo.pop()
+        if id(te) in seen:
+            continue
+        seen.add(id(te))
+        frames = []
+        while tb is not None:
+            frames.append(tb.tb_frame)
+            tb = tb.tb_next
+        if len(frames) == len(te.stack):
+            keep = [not _hidden(f) for f in frames[:-1]] + [True]
+            # Mutation here
+            te.stack = traceback.StackSummary.from_list(
+                [fs for fs, k in zip(te.stack, keep) if k]
+            )
+        for sub_te, sub_exc in (
+            (te.__cause__, exc.__cause__),
+            (te.__context__, exc.__context__),
+        ):
+            if sub_te is not None and sub_exc is not None:
+                todo.append((sub_te, sub_exc, sub_exc.__traceback__))
+        sub_tes = getattr(te, "exceptions", None)
+        sub_excs = getattr(exc, "exceptions", None)
+        if sub_tes and sub_excs and len(sub_tes) == len(sub_excs):
+            for sub_te, sub_exc in zip(sub_tes, sub_excs):
+                if sub_te is not None and isinstance(sub_exc, BaseException):
+                    todo.append((sub_te, sub_exc, sub_exc.__traceback__))
 
 
 def _hide_tracebackhide_frames(
@@ -1024,8 +1039,9 @@ def _hide_tracebackhide_frames(
       The traceback of ``exc`` to use.
     """
 
+    # make a copy we'll mutate.
     te = traceback.TracebackException(type(exc), exc, tb)
-    _filter_te(te, exc, tb, set())
+    _filter_te_by_mutation(te, exc, tb)
     return te
 
 
@@ -1055,10 +1071,17 @@ def _handle_user_exception(exc_info=None):
         # *** Run debugger. ***
         debugger(exc_info)
     # TODO: consider using print_verbose_tb(*exc_info)
-    te = _hide_tracebackhide_frames(exc_info[1], exc_info[2])
-    # TODO: use ``te.print()`` once Python 3.10 is dropped
-    # (``TracebackException.print`` was added in 3.11).
-    sys.stderr.writelines(te.format())
+    try:
+        te = _hide_tracebackhide_frames(exc_info[1], exc_info[2])
+        text = "".join(te.format())
+    except Exception:
+        try:
+            text = "".join(traceback.format_exception(*exc_info))
+        except Exception:
+            text = f"{exc_info[0].__name__}: {exc_info[1]!r}\n"
+    # Only rely on ``write()``: user code may have replaced ``sys.stderr``
+    # with a minimal file-like object.
+    sys.stderr.write(text)
     raise SystemExit(1)
 
 

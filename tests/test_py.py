@@ -8,6 +8,7 @@ from __future__ import print_function
 import ast
 from   functools                import cached_property
 import os
+from   pathlib                  import Path
 import shutil
 from   shutil                   import rmtree
 import subprocess
@@ -91,6 +92,13 @@ class _TmpFixture(object):
         Single memoized new_tempdir()
         """
         return self.new_tempdir()
+
+    @cached_property
+    def path(self) -> Path:
+        """
+        ``dir`` as a :class:`pathlib.Path`.
+        """
+        return Path(str(self.dir))
 
     def new_tempdir(self):
         d = mkdtemp(prefix="pyflyby_test_", suffix=".tmp")
@@ -2460,4 +2468,98 @@ def test_traceback_hides_tracebackhide_frames(tmp: _TmpFixture) -> None:
     result, _ = py("--postmortem=no", f)
     assert "in user_code" in result
     assert "ValueError: boom" in result
+    assert "in wrapper" not in result
+
+
+def test_traceback_long_chain_no_recursion(tmp: _TmpFixture) -> None:
+    f = tmp.path / "tbfib.py"
+    f.write_text(dedent("""
+        cache = {}
+
+        def fib(n):
+            try:
+                return cache[n]
+            except KeyError:
+                cache[n] = n if n < 2 else fib(n - 1) + fib(n - 2)
+                return cache[n]
+
+        fib(100000)
+    """))
+    result, _ = py("--postmortem=no", str(f))
+    assert "RecursionError" in result
+    assert "_filter_te_by_mutation" not in result
+
+
+def test_hide_tracebackhide_long_chain_unit() -> None:
+    # The fallback in _handle_user_exception would mask a RecursionError in
+    # the filter, so test the filter directly.
+    from pyflyby._py import _hide_tracebackhide_frames
+
+    def hidden_raise(i):
+        __tracebackhide__ = True
+        raise ValueError(i)
+
+    exc = None
+    for i in range(3000):
+        try:
+            if exc is None:
+                hidden_raise(i)
+            else:
+                try:
+                    raise exc
+                except ValueError:
+                    hidden_raise(i)
+        except ValueError as e:
+            exc = e
+    te = _hide_tracebackhide_frames(exc, exc.__traceback__)
+    assert te.__context__ is not None
+
+
+def test_traceback_minimal_stderr(tmp: _TmpFixture) -> None:
+    f = tmp.path / "tbstderr.py"
+    f.write_text(dedent("""
+        import sys
+
+        class Writer:
+            def write(self, s):
+                sys.__stderr__.write(s)
+            def flush(self):
+                pass
+
+        sys.stderr = Writer()
+
+        def wrapper(fn):
+            __tracebackhide__ = True
+            return fn()
+
+        def user_code():
+            raise ValueError("boom")
+
+        wrapper(user_code)
+    """))
+    result, _ = py("--postmortem=no", str(f))
+    assert "AttributeError" not in result
+    assert "in user_code" in result
+    assert "in wrapper" not in result
+
+
+@pytest.mark.skipif(sys.version_info < (3, 11), reason="ExceptionGroup")
+def test_traceback_hides_frames_in_exception_group(tmp: _TmpFixture) -> None:
+    f = tmp.path / "tbgroup.py"
+    f.write_text(dedent("""
+        def wrapper(fn):
+            __tracebackhide__ = True
+            return fn()
+
+        def user_code():
+            raise ValueError("boom")
+
+        try:
+            wrapper(user_code)
+        except ValueError as e:
+            err = e
+        raise ExceptionGroup("g", [err])
+    """))
+    result, _ = py("--postmortem=no", str(f))
+    assert "in user_code" in result
     assert "in wrapper" not in result
