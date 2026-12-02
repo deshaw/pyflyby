@@ -20,20 +20,15 @@ Only top-level import statements are touched.
 # License: MIT http://opensource.org/licenses/MIT
 
 
-from   pyflyby._cmdline         import hfmt, parse_args, process_actions
+from   pyflyby._cmdline         import (ensure_main_doc, hfmt, parse_args,
+                                        process_actions)
 from   pyflyby._file            import FileText
 from   pyflyby._imports2s       import replace_star_imports
 from   pyflyby._parse           import PythonBlock
 
 
 def main() -> None:
-    # ``parse_args`` derives the --help/usage banner from ``__main__.__doc__``
-    # (see ``pyflyby._cmdline.maindoc``).  When invoked through the console
-    # script entry point the ``__main__`` module is the generated wrapper and
-    # has no docstring, so fall back to this module's docstring.
-    import __main__
-    if not (__main__.__doc__ or '').strip():
-        __main__.__doc__ = __doc__
+    ensure_main_doc(__doc__)
 
     def addopts(parser):
         parser.add_option('--exec-star-imports',
@@ -49,7 +44,7 @@ def main() -> None:
                               (Default) Only parse module source
                               statically.'''))
 
-    options, args = parse_args(addopts, modify_action_params=True) # type: ignore [no-untyped-call]
+    options, args = parse_args(addopts, modify_action_params=True)
     def modify(x:FileText,/) -> PythonBlock:
         return replace_star_imports(
             PythonBlock(x), params=options.params,

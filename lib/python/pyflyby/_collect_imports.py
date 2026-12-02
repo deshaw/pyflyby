@@ -14,20 +14,14 @@ block of import statements.  Print the result to stdout.
 import re
 import sys
 
-from   pyflyby._cmdline         import filename_args, hfmt, parse_args
+from   pyflyby._cmdline         import (ensure_main_doc, filename_args, hfmt,
+                                        parse_args)
 from   pyflyby._importclns      import ImportSet
 from   pyflyby._importdb        import ImportDB
 
 
 def main() -> None:
-    # ``parse_args`` derives the --help/usage banner from ``__main__.__doc__``
-    # (see ``pyflyby._cmdline.maindoc``).  When invoked through the console
-    # script entry point the ``__main__`` module is the generated wrapper and
-    # has no docstring, so fall back to this module's docstring.
-    import __main__
-
-    if not (__main__.__doc__ or "").strip():
-        __main__.__doc__ = __doc__
+    ensure_main_doc(__doc__)
 
     def addopts(parser):
         parser.add_option(
@@ -60,7 +54,7 @@ def main() -> None:
             ),
         )
 
-    options, args = parse_args(addopts)  # type: ignore [no-untyped-call]
+    options, args = parse_args(addopts)
     filenames = filename_args(args)
     importset = ImportSet(filenames, ignore_nonimports=True)
     if options.include:

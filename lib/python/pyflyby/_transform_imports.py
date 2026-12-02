@@ -19,18 +19,13 @@ stdin is not a tty, read from stdin and write to stdout.
 # License: MIT http://opensource.org/licenses/MIT
 
 
-from   pyflyby._cmdline         import hfmt, parse_args, process_actions
+from   pyflyby._cmdline         import (ensure_main_doc, hfmt, parse_args,
+                                        process_actions)
 from   pyflyby._imports2s       import transform_imports
 
 
 def main() -> None:
-    # ``parse_args`` derives the --help/usage banner from ``__main__.__doc__``
-    # (see ``pyflyby._cmdline.maindoc``).  When invoked through the console
-    # script entry point the ``__main__`` module is the generated wrapper and
-    # has no docstring, so fall back to this module's docstring.
-    import __main__
-    if not (__main__.__doc__ or '').strip():
-        __main__.__doc__ = __doc__
+    ensure_main_doc(__doc__)
 
     transformations = {}
     def addopts(parser):
@@ -49,7 +44,7 @@ def main() -> None:
                                 When using --transform, also replace matches
                                 inside string literals (including docstrings
                                 and f-string text).  Off by default.'''))
-    options, args = parse_args( # type: ignore [no-untyped-call]
+    options, args = parse_args(
         addopts, modify_action_params=True)
     def modify(x):
         return transform_imports(x, transformations, params=options.params,

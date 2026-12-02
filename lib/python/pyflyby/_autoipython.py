@@ -41,19 +41,14 @@ Or, you can manually add 'pyflyby.enable_auto_importer()' wherever you prefer.
 
 import sys
 
-from   pyflyby._cmdline         import maindoc, print_version_and_exit
+from   pyflyby._cmdline         import (ensure_main_doc, maindoc,
+                                        print_version_and_exit)
 from   pyflyby._interactive     import (install_in_ipython_config_file,
                                         start_ipython_with_autoimporter)
 
 
 def main(args=None) -> None:
-    # ``maindoc`` derives the --help banner from ``__main__.__doc__`` (see
-    # ``pyflyby._cmdline.maindoc``).  When invoked through the console script
-    # entry point the ``__main__`` module is the generated wrapper and has no
-    # docstring, so fall back to this module's docstring.
-    import __main__
-    if not (__main__.__doc__ or '').strip():
-        __main__.__doc__ = __doc__
+    ensure_main_doc(__doc__)
 
     if args is None:
         args = sys.argv[1:]

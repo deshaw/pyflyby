@@ -8,6 +8,7 @@ import dataclasses
 from   dataclasses              import dataclass, fields
 import sys
 from   typing                   import Any, Optional, Sequence, Tuple, Union
+import warnings
 
 if sys.version_info < (3, 12):
     from typing_extensions          import Self
@@ -66,11 +67,21 @@ class FormatParams:
         return f'<{self.__class__.__name__} {nondefault}>'
 
 
+def _warn_str_pair(name: str) -> None:
+    warnings.warn(
+        f"Passing a str for {name!r} is deprecated since Pyflyby 1.12; pass a "
+        f"(non-terminal, terminal) tuple of two strings instead. Open and issue "
+        " if you use this feature externally",
+        DeprecationWarning,
+        stacklevel=3,
+    )
+
+
 def fill(
     tokens: Sequence[str],
-    sep: Union[str, Tuple[str, str]] = (", ", ""),
+    sep: Tuple[str, str] = (", ", ""),
     prefix: Union[str, Tuple[str, str]] = "",
-    suffix: Union[str, Tuple[str, str]] = "",
+    suffix: Tuple[str, str] = ("", ""),
     newline: str = "\n",
     max_line_length: Union[int, float] = 80,
 ) -> str:
@@ -86,18 +97,16 @@ def fill(
     :param tokens:
       Sequence of strings to fill.  There must be at least one token.
     :param sep:
-      Separator string to append to each token.  If a 2-element tuple, then
-      indicates the separator between tokens and the separator after the last
-      token.  Trailing whitespace is removed from each line before appending
+      2-element tuple indicating the separator between tokens and the
+      separator after the last token.  (A plain ``str`` is deprecated.)  Trailing whitespace is removed from each line before appending
       the suffix, but not from between tokens on the same line.
     :param prefix:
       String to prepend at the beginning of each line.  If a 2-element tuple,
       then indicates the prefix for the first line and prefix for subsequent
       lines.
     :param suffix:
-      String to append to the end of each line.  If a 2-element tuple, then
-      indicates the suffix for all lines except the last, and the suffix for
-      the last line.
+      2-element tuple indicating the suffix for all lines except the last,
+      and the suffix for the last line.  (A plain ``str`` is deprecated.)
     :return:
       Filled string.
     """
@@ -107,20 +116,20 @@ def fill(
         first_prefix, cont_prefix = prefix
     else:
         first_prefix = cont_prefix = prefix
-    if isinstance(suffix, tuple):
-        nonterm_suffix, term_suffix = suffix
-    else:
-        nonterm_suffix = term_suffix = suffix
-    if isinstance(sep, tuple):
-        nonterm_sep, term_sep = sep
-    else:
-        nonterm_sep = term_sep = sep
+    if isinstance(suffix, str):
+        _warn_str_pair("suffix")
+        suffix = (suffix, suffix)
+    if isinstance(sep, str):
+        _warn_str_pair("sep")
+        sep = (sep, sep)
+    nonterm_suffix, term_suffix = suffix
+    nonterm_sep, term_sep = sep
     lines = [first_prefix + tokens[0]]
     for token, is_last in zip(tokens[1:], [False]*(len(tokens)-2) + [True]):
-        suffix = term_suffix if is_last else nonterm_suffix
-        sep = (term_sep if is_last else nonterm_sep).rstrip()
+        end_suffix = term_suffix if is_last else nonterm_suffix
+        end_sep = (term_sep if is_last else nonterm_sep).rstrip()
         # Does the next token fit?
-        if len(lines[-1] + nonterm_sep + token + sep + suffix) <= N:
+        if len(lines[-1] + nonterm_sep + token + end_sep + end_suffix) <= N:
             # Yes; add it.
             lines[-1] += nonterm_sep + token
         else:
