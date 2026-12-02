@@ -1139,9 +1139,15 @@ class _MissingImportFinder:
                 and any(a.name == "annotations" for a in node.names)):
             self._future_annotations = True
         for alias_node in node.names:
-            self.visit_alias(alias_node, modulename)
+            self.visit_alias(alias_node, modulename,
+                             stmt_end_lineno=node.end_lineno)
 
-    def visit_alias(self, node: ast.alias, modulename: Optional[str] = None) -> None:
+    def visit_Import(self, node: ast.Import) -> None:
+        for alias_node in node.names:
+            self.visit_alias(alias_node, stmt_end_lineno=node.end_lineno)
+
+    def visit_alias(self, node: ast.alias, modulename: Optional[str] = None,
+                    stmt_end_lineno: Optional[int] = None) -> None:
         # Visit an import alias node.
         # TODO: Currently we treat 'import foo' the same as if the user did
         # 'foo = 123', i.e. we treat it as a black box (non-module).  This is
@@ -1149,7 +1155,7 @@ class _MissingImportFinder:
         # whether foo.bar is available so we won't auto-import it.  Maybe we
         # should give up on not importing it and just import it in a scratch
         # namespace, so we can check.
-        self._visit_StoreImport(node, modulename)
+        self._visit_StoreImport(node, modulename, stmt_end_lineno)
         self.generic_visit(node)
 
     def visit_match_case(self, node: ast.match_case) -> None:
@@ -1315,7 +1321,8 @@ class _MissingImportFinder:
         elif isinstance(ctx, ast.Load):
             self._visit_Load(fullname)
 
-    def _visit_StoreImport(self, node: ast.alias, modulename: Optional[str]) -> None:
+    def _visit_StoreImport(self, node: ast.alias, modulename: Optional[str],
+                           stmt_end_lineno: Optional[int] = None) -> None:
         name = node.asname or node.name
         logger.debug("_visit_StoreImport(asname=%r, name=%r)", node.asname, node.name)
         is_star = node.name == "*"
@@ -1335,14 +1342,24 @@ class _MissingImportFinder:
             for prefix in DottedIdentifier(node.name).prefixes[:-1]:
                 if str(prefix) not in scope:
                     self._visit_Store(str(prefix), None, in_import=True)
-        # Only honour pragmas on the alias's own line(s).  Scanning the whole
-        # parent ``ImportFrom`` range would over-protect siblings in a
-        # parenthesized ``from x import (a, b)`` group when only one alias is
-        # annotated.
+
+        # Here we extract the pragma that affect the current import
+        # The exact final behavior should be infered from README.md.
+        # at tom level the pragma will affect the full **logical** line
+        # and test in tests/test_pragma_line_scope.py,
+
+        # ``ImportStatement._get_ignore_pragma_comment``
+        # copies the pragma onto every name of the statement.
+
+        # Local imports carrying the pragma are never rewritten anyway (see
+        # SourceToSourceFileImportsTransformation), so in effect they are
+        # also kept whole.
         alias_lineno = getattr(node, "lineno", self._lineno)
         alias_end_lineno = getattr(node, "end_lineno", alias_lineno)
         ignore_pragma = _has_ignore_pragma(
             self._source_lines, alias_lineno, alias_end_lineno
+        ) or _has_ignore_pragma(
+            self._source_lines, stmt_end_lineno, stmt_end_lineno
         )
         if is_star or modulename == "__future__" or not self.find_unused_imports or ignore_pragma:
             value = None

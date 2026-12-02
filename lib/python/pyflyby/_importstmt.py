@@ -526,20 +526,25 @@ class ImportStatement:
 
     def _get_ignore_pragma_comment(self) -> Optional[str]:
         """
-        For a multi-alias statement, return the single comment if it carries
-        a ``# tidy-imports: ignore-import`` pragma, else ``None``.  Several
-        identical comments (from merged statements) count as one.
+        For a multi-line statement, with multiple aliases, return the ``#
+        tidy-imports: ignore-import`` pragma comment, otherwise ``None``.
 
-        The pragma applies to every name in the statement, so it is kept on
-        each resulting `Import` (unlike ordinary comments, which are ambiguous
-        for multi-alias statements).
+        The pragma applies to the whole statement/logical line, on any of its
+        physical lines, so it is kept on each resulting `Import` (unlike
+        ordinary comments, which are ambiguous for multi-alias statements).
+        Other comments on the statement are ignored.  Several distinct pragma
+        comments are ambiguous, so none is returned for them.  Identical
+        comments (from merged statements) count as one.
         """
         if self.comments and len(self.aliases) > 1:
-            valid = {c for c in self.comments if c is not None}
-            if len(valid) == 1:
-                (comment,) = valid
-                if _pragma_args("#" + comment, "ignore-import") is not None:
-                    return comment
+            pragmas = {
+                c for c in self.comments
+                if c is not None
+                and _pragma_args("#" + c, "ignore-import") is not None
+            }
+            if len(pragmas) == 1:
+                (comment,) = pragmas
+                return comment
         return None
 
     def get_valid_comment(self) -> Optional[str]:
