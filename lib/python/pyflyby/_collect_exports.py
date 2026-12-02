@@ -16,20 +16,14 @@ Print the result to stdout.
 
 import sys
 
-from   pyflyby._cmdline         import hfmt, parse_args
+from   pyflyby._cmdline         import ensure_main_doc, hfmt, parse_args
 from   pyflyby._importdb        import ImportDB
 from   pyflyby._log             import logger
 from   pyflyby._modules         import ModuleHandle
 
 
 def main() -> None:
-    # ``parse_args`` derives the --help/usage banner from ``__main__.__doc__``
-    # (see ``pyflyby._cmdline.maindoc``).  When invoked through the console
-    # script entry point the ``__main__`` module is the generated wrapper and
-    # has no docstring, so fall back to this module's docstring.
-    import __main__
-    if not (__main__.__doc__ or '').strip():
-        __main__.__doc__ = __doc__
+    ensure_main_doc(__doc__)
 
     def addopts(parser):
         parser.add_option("--ignore-known", default=False, action='store_true',
@@ -50,7 +44,7 @@ def main() -> None:
                           help=hfmt('''
                                 (Default) Scan only modules listed explicitly
                                 on the command line.'''))
-    options, args = parse_args(addopts) # type: ignore [no-untyped-call]
+    options, args = parse_args(addopts)
     if options.expand_known:
         db = ImportDB.get_default(".")
         known = db.known_imports.imports

@@ -222,6 +222,86 @@ def test_reformat_imports_1():
     assert result == expected
 
 
+def test_ensure_main_doc(monkeypatch):
+    """
+    When invoked via a console-script entry point, ``__main__`` has no
+    docstring; ``ensure_main_doc`` falls back to the given module docstring.
+    """
+    import __main__
+    from pyflyby._cmdline import ensure_main_doc, maindoc
+    monkeypatch.setattr(__main__, "__doc__", None)
+    ensure_main_doc("fallback doc")
+    assert maindoc() == "fallback doc"
+    # An existing docstring is left alone.
+    ensure_main_doc("other doc")
+    assert maindoc() == "fallback doc"
+
+
+def test_collect_imports_ignore_known_1(monkeypatch, capsys, tmp_path):
+    from pyflyby._collect_imports import main
+    f = tmp_path / "x.py"
+    f.write_text("import os\nimport zz_unknown_mod_4223496\n")
+    monkeypatch.setattr(sys, "argv", ["collect-imports", "--ignore-known", str(f)])
+    main()
+    out = capsys.readouterr().out
+    assert "zz_unknown_mod_4223496" in out
+    assert "import os" not in out
+
+
+def test_find_import_no_args(monkeypatch, capsys):
+    from pyflyby._find_import import _find_import
+    import __main__
+    monkeypatch.setattr(__main__, "__doc__", "Usage: find-import names...")
+    with pytest.raises(SystemExit) as excinfo:
+        _find_import(None, [])
+    assert excinfo.value.code == 1
+    assert "Usage: find-import names..." in capsys.readouterr().err
+
+
+@pytest.fixture
+def restore_sigpipe():
+    """``parse_args`` installs a process-global SIGPIPE handler; undo it."""
+    import signal
+    old_handler = signal.getsignal(signal.SIGPIPE)
+    yield
+    signal.signal(signal.SIGPIPE, old_handler)
+
+
+@pytest.mark.parametrize("argv, align_imports, from_spaces, separate", [
+    (["--uniform"], (32,), 3, False),
+    (["--unaligned"], False, 1, True),
+    (["--align-imports=1"], True, None, None),
+    (["--align-imports=0"], False, None, None),
+    (["--align-imports=8,32"], (8, 32), None, None),
+])
+def test_parse_args_import_format_options(argv, align_imports, from_spaces,
+                                          separate, monkeypatch,
+                                          restore_sigpipe):
+    from pyflyby._cmdline import parse_args
+    monkeypatch.setattr(sys, "argv", ["tidy-imports"] + argv)
+    options, args = parse_args()
+    assert args == []
+    params = options.params
+    assert params.align_imports == align_imports
+    if from_spaces is not None:
+        assert params.from_spaces == from_spaces
+        assert params.separate_from_imports == separate
+
+
+def test_prune_broken_imports_1(monkeypatch, tmp_path, restore_sigpipe):
+    import runpy
+    f = tmp_path / "x.py"
+    f.write_text("import os\nimport zz_nonexistent_mod_4223496\nos.getcwd()\n")
+    monkeypatch.setattr(sys, "argv", ["prune-broken-imports", "--replace", str(f)])
+    # If another test in this worker already imported the module, runpy emits
+    # a RuntimeWarning (an error under our filterwarnings); drop it first.
+    monkeypatch.delitem(sys.modules, "pyflyby._prune_broken_imports", raising=False)
+    with pytest.raises(SystemExit) as excinfo:
+        runpy.run_module("pyflyby._prune_broken_imports", run_name="__main__")
+    assert excinfo.value.code == 0
+    assert f.read_text() == "import os\nos.getcwd()\n"
+
+
 def test_collect_imports_1():
     with tempfile.NamedTemporaryFile(suffix=".py", mode='w+') as f:
         f.write(dedent('''

@@ -15,7 +15,7 @@ import sys
 from   textwrap                 import dedent
 import traceback
 from   typing                   import (Any, Callable, Dict, List, NoReturn,
-                                        Optional, Sequence, Tuple)
+                                        Optional, Sequence, Tuple, Union)
 
 
 from   pyflyby._file            import (FileText, Filename, atomic_write_file,
@@ -46,6 +46,20 @@ def maindoc() -> str:
     return (__main__.__doc__ or '').strip()
 
 
+def ensure_main_doc(doc: Optional[str]) -> None:
+    """
+    Make sure ``__main__.__doc__`` is set, falling back to ``doc``.
+
+    ``parse_args``/``syntax``/``maindoc`` derive the --help/usage banner from
+    ``__main__.__doc__``.  When invoked through a console script entry point
+    the ``__main__`` module is the generated wrapper and has no docstring, so
+    callers pass their own module's docstring as the fallback.
+    """
+    import __main__
+    if not (__main__.__doc__ or '').strip():
+        __main__.__doc__ = doc or ''
+
+
 def _sigpipe_handler(*args: Any) -> None:
     # The parent process piped our stdout and closed the pipe before we
     # finished writing, e.g. "tidy-imports ... | head" or "tidy-imports ... |
@@ -54,12 +68,10 @@ def _sigpipe_handler(*args: Any) -> None:
     raise SystemExit(1)
 
 
-def parse_args(addopts=None, modify_action_params=False):
-    # NOTE: left unannotated intentionally.  This body pervasively assigns to
-    # ``parser.values.<attr>``; typeshed types ``OptionParser.values`` as
-    # ``Optional[Values]``, so annotating this function makes mypy flag every
-    # such access as ``union-attr``.  Narrowing those would require asserts or
-    # casts (runtime changes), which are out of scope for a type-only pass.
+def parse_args(
+    addopts: Optional[Callable[[optparse.OptionParser], None]] = None,
+    modify_action_params: bool = False,
+) -> Tuple[optparse.Values, List[str]]:
     """
     Do setup for a top-level script and parse arguments.
 
@@ -105,7 +117,7 @@ def parse_args(addopts=None, modify_action_params=False):
     ### Parse args.
     parser = optparse.OptionParser(usage='\n'+maindoc())
 
-    def log_level_callbacker(level):
+    def log_level_callbacker(level: str) -> Callable[..., None]:
         def callback(option, opt_str, value, parser):
             logger.setLevel(level)
         return callback
@@ -175,7 +187,7 @@ def parse_args(addopts=None, modify_action_params=False):
             action_args = value.split(',')
             set_actions([parse_action(v) for v in action_args])
 
-        def action_callbacker(actions):
+        def action_callbacker(actions: List[Any]) -> Callable[..., None]:
             def callback(option, opt_str, value, parser):
                 set_actions(actions)
             return callback
@@ -325,17 +337,18 @@ def parse_args(addopts=None, modify_action_params=False):
     # options don't get triggered by OptionParser.set_default (which is
     # used when setting values via pyproject.toml)
     if options.unaligned:
-        parser.values.separate_from_imports = True
-        parser.values.from_spaces = 1
-        parser.values.align_imports = '0'
+        options.separate_from_imports = True
+        options.from_spaces = 1
+        options.align_imports = '0'
 
     if options.uniform:
-        parser.values.separate_from_imports = False
-        parser.values.from_spaces = 3
-        parser.values.align_imports = '32'
+        options.separate_from_imports = False
+        options.from_spaces = 3
+        options.align_imports = '32'
 
     align_imports_args = [int(x.strip())
                           for x in options.align_imports.split(",")]
+    align_imports: Union[bool, Tuple[int, ...]]
     if len(align_imports_args) == 1 and align_imports_args[0] == 1:
         align_imports = True
     elif len(align_imports_args) == 1 and align_imports_args[0] == 0:

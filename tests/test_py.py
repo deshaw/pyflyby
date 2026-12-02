@@ -2563,3 +2563,14 @@ def test_traceback_hides_frames_in_exception_group(tmp: _TmpFixture) -> None:
     result, _ = py("--postmortem=no", str(f))
     assert "in user_code" in result
     assert "in wrapper" not in result
+
+
+def test_python_dash_m_pyflyby(monkeypatch):
+    """``python -m pyflyby`` calls ``py_main`` (covers ``__main__.py``)."""
+    import runpy
+    import pyflyby._py
+    calls = []
+    # Mocked: the real py_main installs process-global debug hooks.
+    monkeypatch.setattr(pyflyby._py, "py_main", lambda: calls.append(1))
+    runpy.run_module("pyflyby", run_name="__main__")
+    assert calls == [1]

@@ -8,21 +8,15 @@ Prints how to import given name(s).
 # License: MIT http://opensource.org/licenses/MIT
 
 
-from   pyflyby._cmdline         import parse_args, syntax
+import optparse
+from   typing                   import List
+
+from   pyflyby._cmdline         import ensure_main_doc, parse_args, syntax
 from   pyflyby._importdb        import ImportDB
 from   pyflyby._log             import logger
 
 
-def main() -> None:
-    # ``parse_args``/``syntax`` derive the --help/usage banner from
-    # ``__main__.__doc__`` (see ``pyflyby._cmdline.maindoc``).  When invoked
-    # through the console script entry point the ``__main__`` module is the
-    # generated wrapper and has no docstring, so fall back to this module's.
-    import __main__
-    if not (__main__.__doc__ or '').strip():
-        __main__.__doc__ = __doc__
-
-    options, args = parse_args()  # type:ignore [no-untyped-call]
+def _find_import(options: optparse.Values, args: List[str]) -> None:
     if not args:
         syntax()
     db = ImportDB.get_default(".")
@@ -39,6 +33,13 @@ def main() -> None:
                 print(imp.pretty_print(params=options.params), end=' ')
     if errors:
         raise SystemExit(1)
+
+
+def main() -> None:
+    ensure_main_doc(__doc__)
+
+    options, args = parse_args()
+    _find_import(options, args)
 
 
 if __name__ == '__main__':

@@ -150,3 +150,10 @@ def test_pyfill_no_wrap_paren_1():
     params = FormatParams(max_line_length=20, wrap_paren=False)
     assert pyfill('import ', ['foo as bar']) == 'import foo as bar\n'
     assert pyfill('import ', ['x' * 30], params) == 'import ' + 'x' * 30 + '\n'
+
+
+@pytest.mark.parametrize("kwarg", ["sep", "suffix"])
+def test_fill_str_pair_deprecated(kwarg):
+    with pytest.warns(DeprecationWarning, match=kwarg):
+        result = fill(["a", "b"], **{kwarg: ","})  # type: ignore [arg-type]
+    assert result == fill(["a", "b"], **{kwarg: (",", ",")})
