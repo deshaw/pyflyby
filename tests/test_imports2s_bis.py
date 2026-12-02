@@ -530,20 +530,19 @@ from foo import (
 )
 """,
             False,
-            ["kept"],
-            ["dropped"],
-            id="pragma_paren_group_per_alias",
-            marks=pytest.mark.skip(
-                reason=(
-                    "Per-alias pragmas inside a parenthesized "
-                    "'from x import (a, b)' group are not yet honoured: "
-                    "ImportStatement.get_valid_comment() drops comments for "
-                    "multi-alias statements during the initial reformat pass, "
-                    "so the pragma is gone before _has_ignore_pragma runs. "
-                    "The alias-scoped check in _visit_StoreImport is the "
-                    "correct semantics for when that limitation is lifted."
-                ),
-            ),
+            ["kept", "dropped"],
+            [],
+            id="pragma_paren_group_statement_level",
+        ),
+        pytest.param(
+            """\
+import os, \\
+    sys  # tidy-imports: ignore-import
+""",
+            False,
+            ["import os", "import sys"],
+            [],
+            id="pragma_backslash_import_last_line",
         ),
     ],
 )
@@ -588,6 +587,66 @@ def test_ignore_import_pragma_same_module_merged(remove_unused):
         assert not any(" x" in line or " y" in line for line in lines)
     else:
         assert "from foo.bar import x, y" in lines
+
+
+@pytest.mark.parametrize("module", ["application.infrastructure.hooks"])
+def test_ignore_import_pragma_kept_when_merged_line_wraps(module):
+    """Marked imports merged into one statement that wraps onto several lines
+    are all kept, not only the names on the line carrying the pragma."""
+    pragma = "# tidy-imports: ignore-import"
+    code = dedent(
+        f"""\
+        from {module} import setup_logging  {pragma}
+        from {module} import setup_metrics  {pragma}
+        from {module} import setup_tracing  {pragma}
+        """
+    )
+    output = fix_unused_and_missing_imports(
+        PythonBlock(code), db=ImportDB(""), remove_unused=True
+    )
+    result = str(output)
+    for name in ("setup_logging", "setup_metrics", "setup_tracing"):
+        assert name in result, result
+    assert "\n" in result.rstrip("\n")  # really did wrap
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        pytest.param(
+            """\
+from foo import (a,
+                 b,  # tidy-imports: ignore-import
+                 c,)
+""",
+            id="pragma_middle_line",
+        ),
+        pytest.param(
+            """\
+from foo import (a,  # some note
+                 b,  # tidy-imports: ignore-import
+                 c,)
+""",
+            id="pragma_middle_line_with_other_comment",
+        ),
+        pytest.param(
+            """\
+from foo import (a,
+                 b,
+                 c,)  # tidy-imports: ignore-import
+""",
+            id="pragma_last_line",
+        ),
+    ],
+)
+def test_ignore_import_pragma_applies_to_whole_statement(code):
+    """A pragma on any physical line of a statement keeps all its names, even
+    when other comments are present on the statement."""
+    output = fix_unused_and_missing_imports(
+        PythonBlock(code), db=ImportDB(""), remove_unused=True
+    )
+    result = " ".join(str(output).split())
+    assert "import a, b, c # tidy-imports: ignore-import" in result, result
 
 
 @pytest.mark.parametrize(
