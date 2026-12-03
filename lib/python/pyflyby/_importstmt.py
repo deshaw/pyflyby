@@ -11,8 +11,7 @@ from   dataclasses              import dataclass
 from   functools                import total_ordering
 
 from   pyflyby._flags           import CompilerFlags
-from   pyflyby._format          import (FormatParams, pyfill,
-                                          pyfill_with_pragma)
+from   pyflyby._format          import FormatParams, pyfill, pyfill_with_pragma
 from   pyflyby._idents          import is_identifier
 from   pyflyby._parse           import PythonStatement
 from   pyflyby._util            import (Inf, _pragma_args, cached_attribute,
