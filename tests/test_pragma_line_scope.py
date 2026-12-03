@@ -12,10 +12,10 @@ from   textwrap                 import dedent, indent
 import pytest
 
 from   pyflyby._autoimp         import scan_for_import_issues
+from   pyflyby._format          import FormatParams
 from   pyflyby._importdb        import ImportDB
 from   pyflyby._imports2s       import fix_unused_and_missing_imports
 from   pyflyby._importstmt      import ImportStatement
-from   pyflyby._format          import FormatParams
 from   pyflyby._parse           import PythonBlock
 
 P = "# tidy-imports: ignore-import"
