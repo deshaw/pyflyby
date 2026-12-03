@@ -239,8 +239,9 @@ This works for both top-level and local imports, and for ``from`` style imports:
        import pdb  # tidy-imports: ignore-import
        ...
 
-Marked imports from the same module are merged, and the merged statement keeps
-the pragma even when it is wrapped onto several lines:
+Marked imports from the same module are merged into one statement that keeps
+the pragma.  Unmarked imports from that module stay separate, and are removed
+if unused:
 
 .. code:: python
 
@@ -253,55 +254,24 @@ becomes:
 
 .. code:: python
 
-   from   mypackage                import (setup_logging, setup_metrics,
-                                           setup_tracing) # tidy-imports: ignore-import
-
-All marked names will be moved into a  wrapped statement with a single
-trailing pragma.
-
-Unmarked imports from the same module are not merged with
-them and are handled as usual: here the unused ``unused_helper`` is removed.
+   from   mypackage                import (  # tidy-imports: ignore-import
+       setup_logging, setup_metrics, setup_tracing)
 
 Pragmas on multi-line imports
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-.. note::
-
-   Which names a pragma covers on an import that spans several lines is open for
-   change, and may change in a future release. The behaviour described here is
-   the current one.
-
-A pragma can be written at the end of any physical line but will apply to the
-full logical lines of imports.
-
-**Per physical line**: the pragma covers only the names on its own line,
-This is _not_ the current behavior.
+The pragma applies to the whole import statement.  It is recognized on any of
+the statement's lines, and ``tidy-imports`` moves it to the first one when it
+reformats the statement:
 
 .. code:: python
 
-   from foo import (a,
-                    b,  # tidy-imports: ignore-import   <- could be read as keeping only b
-                    c,)
+   from mypackage import (setup_logging,
+                          setup_metrics,  # tidy-imports: ignore-import
+                          setup_tracing)
 
-   from foo import (d,
-                    e,
-                    f)  # tidy-imports: ignore-import   <- could be read as keeping only f
-
-**Per statement**: the pragma covers every name in the statement.  This is
-the more typical intent when the pragma follows the closing parenthesis:
-
-.. code:: python
-
-   from foo import (g,
-                    h,
-                    i)  # tidy-imports: ignore-import   <- keeps g, h and i
-
-The second and third examples have the same layout, so no rule can give
-"only ``f``" and "all of ``g``, ``h``, ``i``" at the same time.
-
-**Currently, the pragma applies to the whole statement**, whichever line it is
-on: all of ``a``, ``b``, ``c``, all of ``d``, ``e``, ``f``, and all of ``g``,
-``h``, ``i`` are kept.  More precisely:
+also becomes the statement above, and keeps all three names.  To protect only
+some of the names imported from a module, import them in a separate statement.
 
 Ignoring undefined names
 ------------------------

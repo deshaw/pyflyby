@@ -225,3 +225,45 @@ def pyfill(prefix: str, tokens: Sequence[str], params: FormatParams = FormatPara
     else:
         # Parens aren't allowed, so we can only emit one long line.
         return prefix + ", ".join(tokens) + "\n"
+
+
+def pyfill_with_pragma(prefix: str, tokens: Sequence[str], pragma: str,
+                       params: FormatParams = FormatParams()) -> str:
+    """
+    Fill a Python statement, keeping ``pragma`` on its first line.
+
+      >>> print(pyfill_with_pragma('from m import ', ["foo", "bar"], "# pragma"), end='')
+      from m import foo, bar # pragma
+      >>> print(pyfill_with_pragma('from m import ', ["foo", "bar", "baz"], "# pragma",
+      ...        FormatParams(max_line_length=25)), end='')
+      from m import (  # pragma
+          foo, bar, baz)
+
+    When wrapping, no token shares the pragma's line, regardless of
+    ``params.hanging_indent``, so that the pragma clearly applies to the whole
+    statement.
+
+    :param pragma:
+      Comment, including the leading ``#``.
+    """
+    max_line_length: Union[int, float]
+    if params.max_line_length is None:
+        max_line_length = params.max_line_length_default
+    else:
+        max_line_length = params.max_line_length
+
+    code = prefix + ", ".join(tokens)
+    one_line = f"{code} {pragma}\n"
+    if not params.wrap_paren:
+        return one_line
+    if len(tokens) == 1:
+        # Don't wrap a lone name only because of the pragma, nor if wrapping
+        # wouldn't make it fit.
+        if (len(code) <= max_line_length
+                or params.indent + len(tokens[0]) + 1 > max_line_length):
+            return one_line
+    elif len(one_line.rstrip()) <= max_line_length:
+        return one_line
+    return (f"{prefix}(  {pragma}\n"
+            + fill(tokens, max_line_length=max_line_length,
+                   prefix=" " * params.indent, suffix=("", ")")))
