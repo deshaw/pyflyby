@@ -1139,17 +1139,23 @@ class _MissingImportFinder:
                 and any(a.name == "annotations" for a in node.names)):
             self._future_annotations = True
         for alias_node in node.names:
-            self.visit_alias(alias_node, modulename)
+            self.visit_alias(alias_node, node, modulename)
 
-    def visit_alias(self, node: ast.alias, modulename: Optional[str] = None) -> None:
-        # Visit an import alias node.
+    def visit_Import(self, node: ast.Import) -> None:
+        for alias_node in node.names:
+            self.visit_alias(alias_node, node)
+
+    def visit_alias(self, node: ast.alias,
+                    stmt: Union[ast.Import, ast.ImportFrom],
+                    modulename: Optional[str] = None) -> None:
+        # Visit an import alias node of the import statement ``stmt``.
         # TODO: Currently we treat 'import foo' the same as if the user did
         # 'foo = 123', i.e. we treat it as a black box (non-module).  This is
         # to avoid actually importing it yet.  But this means we won't know
         # whether foo.bar is available so we won't auto-import it.  Maybe we
         # should give up on not importing it and just import it in a scratch
         # namespace, so we can check.
-        self._visit_StoreImport(node, modulename)
+        self._visit_StoreImport(node, stmt, modulename)
         self.generic_visit(node)
 
     def visit_match_case(self, node: ast.match_case) -> None:
@@ -1315,7 +1321,9 @@ class _MissingImportFinder:
         elif isinstance(ctx, ast.Load):
             self._visit_Load(fullname)
 
-    def _visit_StoreImport(self, node: ast.alias, modulename: Optional[str]) -> None:
+    def _visit_StoreImport(self, node: ast.alias,
+                           stmt: Union[ast.Import, ast.ImportFrom],
+                           modulename: Optional[str]) -> None:
         name = node.asname or node.name
         logger.debug("_visit_StoreImport(asname=%r, name=%r)", node.asname, node.name)
         is_star = node.name == "*"
@@ -1335,15 +1343,11 @@ class _MissingImportFinder:
             for prefix in DottedIdentifier(node.name).prefixes[:-1]:
                 if str(prefix) not in scope:
                     self._visit_Store(str(prefix), None, in_import=True)
-        # Only honour pragmas on the alias's own line(s).  Scanning the whole
-        # parent ``ImportFrom`` range would over-protect siblings in a
-        # parenthesized ``from x import (a, b)`` group when only one alias is
-        # annotated.
-        alias_lineno = getattr(node, "lineno", self._lineno)
-        alias_end_lineno = getattr(node, "end_lineno", alias_lineno)
+
+        # The pragma applies to the whole statement, whichever of its lines it
+        # is on (see "Pragmas on multi-line imports" in README.rst).
         ignore_pragma = _has_ignore_pragma(
-            self._source_lines, alias_lineno, alias_end_lineno
-        )
+            self._source_lines, stmt.lineno, stmt.end_lineno)
         if is_star or modulename == "__future__" or not self.find_unused_imports or ignore_pragma:
             value = None
         else:

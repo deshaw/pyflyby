@@ -11,7 +11,7 @@ from   dataclasses              import dataclass
 from   functools                import total_ordering
 
 from   pyflyby._flags           import CompilerFlags
-from   pyflyby._format          import FormatParams, pyfill
+from   pyflyby._format          import FormatParams, pyfill, pyfill_with_pragma
 from   pyflyby._idents          import is_identifier
 from   pyflyby._parse           import PythonStatement
 from   pyflyby._util            import (Inf, _pragma_args, cached_attribute,
@@ -526,20 +526,25 @@ class ImportStatement:
 
     def _get_ignore_pragma_comment(self) -> Optional[str]:
         """
-        For a multi-alias statement, return the single comment if it carries
-        a ``# tidy-imports: ignore-import`` pragma, else ``None``.  Several
-        identical comments (from merged statements) count as one.
+        Return the ``# tidy-imports: ignore-import`` pragma comment of the
+        statement if it has one, otherwise ``None``.
 
-        The pragma applies to every name in the statement, so it is kept on
-        each resulting `Import` (unlike ordinary comments, which are ambiguous
-        for multi-alias statements).
+        The pragma applies to the whole statement/logical line, on any of its
+        physical lines, so it is kept on each resulting `Import` (unlike
+        ordinary comments, which are ambiguous for multi-alias statements).
+        Other comments on the statement are ignored.  Several distinct pragma
+        comments are ambiguous, so none is returned for them.  Identical
+        comments (from merged statements) count as one.
         """
-        if self.comments and len(self.aliases) > 1:
-            valid = {c for c in self.comments if c is not None}
-            if len(valid) == 1:
-                (comment,) = valid
-                if _pragma_args("#" + comment, "ignore-import") is not None:
-                    return comment
+        if self.comments:
+            pragmas = {
+                c for c in self.comments
+                if c is not None
+                and _pragma_args("#" + c, "ignore-import") is not None
+            }
+            if len(pragmas) == 1:
+                (comment,) = pragmas
+                return comment
         return None
 
     def get_valid_comment(self) -> Optional[str]:
@@ -609,9 +614,13 @@ class ImportStatement:
         ImportStatement objects represent python import statements, which can
         span multiple lines or multiple aliases.  When the statement has a
         single, unambiguous trailing comment (see ``get_valid_comment``), it is
-        appended to the last rendered line so that pragmas like
-        ``# tidy-imports: ignore-import`` survive reformatting even when the
-        import wraps onto a backslash continuation.
+        appended to the last rendered line.
+
+        A ``# tidy-imports: ignore-import`` pragma applies to the whole
+        statement and is always put on its first line instead::
+
+            from foo import (  # tidy-imports: ignore-import
+                bar, baz)
 
         :param params:
           Formatting parameters.  Callers typically pass an
@@ -627,10 +636,15 @@ class ImportStatement:
         s0 = ''
         s = ''
         assert from_spaces >= 1
+        pragma = self._get_ignore_pragma_comment()
         if self.fromname is not None:
             s += "from%s%s " % (' ' * from_spaces, self.fromname)
             if import_column is not None:
-                if len(s) > import_column:
+                if len(s) > import_column and pragma is not None:
+                    # A comment can't follow a backslash, so leave 'import'
+                    # unaligned to keep the pragma on the first line.
+                    pass
+                elif len(s) > import_column:
                     # The caller wants the 'import' statement lined up left of
                     # where the current end of the line is.  So wrap it
                     # specially like this::
@@ -654,17 +668,18 @@ class ImportStatement:
         fill_params: FormatParams = params
         if self.fromname is None or tokens == ["*"]:
             fill_params = params.replace(wrap_paren=False)
-        res = s0 + pyfill(s, tokens, params=fill_params)
-
-        comment = self.get_valid_comment()
-        if comment is None:
-            comment = self._get_ignore_pragma_comment()
-        if comment is not None:
-            # ``pyfill`` always terminates with exactly one '\n'; splice the
-            # comment in just before it so it lands on the last rendered line
-            # (which, for a wrapped import, is the ``import x`` continuation).
-            assert res.endswith("\n")
-            res = res[:-1] + f" #{comment}\n"
+        if pragma is not None:
+            res = pyfill_with_pragma(s, tokens, f"#{pragma}", params=fill_params)
+        else:
+            res = s0 + pyfill(s, tokens, params=fill_params)
+            comment = self.get_valid_comment()
+            if comment is not None:
+                # ``pyfill`` always terminates with exactly one '\n'; splice
+                # the comment in just before it so it lands on the last
+                # rendered line (which, for a wrapped import, is the
+                # ``import x`` continuation).
+                assert res.endswith("\n")
+                res = res[:-1] + f" #{comment}\n"
 
         if params.use_black:
             res = self.run_black(res, params)

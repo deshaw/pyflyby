@@ -223,7 +223,7 @@ Ignoring specific imports
 -------------------------
 
 To keep a particular import that would otherwise be removed as unused, add
-the ``# tidy-imports: ignore-import`` comment pragma to that line:
+the ``# tidy-imports: ignore-import`` comment pragma to that (logical) line:
 
 .. code:: python
 
@@ -238,6 +238,40 @@ This works for both top-level and local imports, and for ``from`` style imports:
    def foo():
        import pdb  # tidy-imports: ignore-import
        ...
+
+Marked imports from the same module are merged into one statement that keeps
+the pragma.  Unmarked imports from that module stay separate, and are removed
+if unused:
+
+.. code:: python
+
+   from mypackage import setup_logging  # tidy-imports: ignore-import
+   from mypackage import setup_metrics  # tidy-imports: ignore-import
+   from mypackage import setup_tracing  # tidy-imports: ignore-import
+   from mypackage import unused_helper
+
+becomes:
+
+.. code:: python
+
+   from   mypackage                import (  # tidy-imports: ignore-import
+       setup_logging, setup_metrics, setup_tracing)
+
+Pragmas on multi-line imports
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The pragma applies to the whole import statement.  It is recognized on any of
+the statement's lines, and ``tidy-imports`` moves it to the first one when it
+reformats the statement:
+
+.. code:: python
+
+   from mypackage import (setup_logging,
+                          setup_metrics,  # tidy-imports: ignore-import
+                          setup_tracing)
+
+also becomes the statement above, and keeps all three names.  To protect only
+some of the names imported from a module, import them in a separate statement.
 
 Ignoring undefined names
 ------------------------
