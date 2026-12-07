@@ -1161,7 +1161,7 @@ class Pty(object):
         self.master_fd, self.slave_fd = pty.openpty()
         self.ttyname = os.ttyname(self.slave_fd)
 
-    def communicate(self):
+    def communicate(self):  # pragma: no cover (needs a tty and gdb)
         import tty
         import pty
         try:
@@ -1221,7 +1221,7 @@ def kill_process(pid, kill_signals):
             time.sleep(0.05)
 
 
-def attach_debugger(pid):
+def attach_debugger(pid):  # pragma: no cover (needs a tty and gdb)
     """
     Attach command-line debugger to a running process.
 
