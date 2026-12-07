@@ -155,7 +155,7 @@ if os.uname()[0] == 'Linux':
 else:
     try:
         import psutil
-    except ImportError:
+    except ImportError:  # pragma: no cover
         # Todo: better fallback
         _PROCESS_START_TIME = time.time()
     else:
@@ -586,7 +586,7 @@ def _livepatch__object(oldobj: Any, newobj: Any,
             elif hasold and not hasnew:
                 delattr(oldobj, name)
             elif not hasold and hasnew:
-                setattr(oldobj, getattr(newobj, name))  # type: ignore[call-arg]
+                setattr(oldobj, name, getattr(newobj, name))
             elif not hasold and not hasnew:
                 pass
             else:

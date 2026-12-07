@@ -9,7 +9,7 @@ from   tempfile                 import mkdtemp
 from   textwrap                 import dedent
 
 from   pyflyby                  import Filename, xreload
-from   pyflyby._livepatch       import UnknownModuleError
+from   pyflyby._livepatch       import UnknownModuleError, _livepatch__object
 
 
 def maybe_dedent(docstring):
@@ -2317,3 +2317,23 @@ def test_xreload_dynamic_class_same_name_1(tpp):
 # XXX caching: check (using a hook) that we only get called once per object
 # XXX __livepatch__ on class.
 # XXX change in staticmethod/classmethod/method - what should that do?
+
+
+def test_livepatch_object_slots_1():
+    class Slotted:
+        __slots__ = ("kept", "removed", "added", "unset")
+
+    old = Slotted()
+    old.kept = 1
+    old.removed = 2
+    new = Slotted()
+    new.kept = 10
+    new.added = 30
+
+    result = _livepatch__object(old, new, modname=None, cache={}, visit_stack=())
+
+    assert result is old
+    assert old.kept == 10
+    assert old.added == 30
+    assert not hasattr(old, "removed")
+    assert not hasattr(old, "unset")

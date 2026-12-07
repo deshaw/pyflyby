@@ -143,3 +143,11 @@ exclude = ["etc/pyflyby"]
 
 [tool.coverage.run]
 patch = ["subprocess", "_exit"]
+
+[tool.coverage.report]
+exclude_also = [
+    "if __name__ == .__main__.:",
+    "if TYPE_CHECKING:",
+    "raise AssertionError",
+    "raise NotImplementedError",
+]
