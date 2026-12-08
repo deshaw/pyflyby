@@ -111,7 +111,7 @@ def _py_internal_1(
     stdin="",
     **environment
 ):
-    pythonpath = _build_pythonpath(environment.pop('PYTHONPATH', []))
+    pythonpath = _build_pythonpath(environment.pop('PYTHONPATH', None))
     pyflyby_path = environment.pop("PYFLYBY_PATH", PYFLYBY_PATH)
     environment.pop('PYTHONSTARTUP', None)
 
