@@ -40,7 +40,7 @@ DEBUG = bool(os.getenv("DEBUG_TEST_PYFLYBY"))
 _TESTED_EVALUATION_SETTINGS = ['greedy=True', "evaluation='limited'"]
 
 _env_timeout = os.getenv("PYFLYBYTEST_DEFAULT_TIMEOUT", None)
-if _env_timeout is not None:
+if _env_timeout is not None:  # pragma: no cover – USER CONFIG, rarely use
     DEFAULT_TIMEOUT = float(_env_timeout)
     DEFAULT_TIMEOUT_REQUEST = DEFAULT_TIMEOUT
 else:
@@ -57,6 +57,27 @@ _WAIT_SCALE = float(os.getenv("PYFLYBYTEST_WAIT_SCALE", "1") or "1")
 
 _WAIT_FOR_OUTPUT_DEFAULT_TIMEOUT = 2.0 * _WAIT_SCALE
 _WAIT_FOR_OUTPUT_QUIET_TIMEOUT = 0.5 * _WAIT_SCALE
+
+
+_IPYTHON_VERSION = IPython.version_info
+
+
+# `policy_overrides` and `auto_import_method` were added in IPython 9.3
+_SUPPORTS_TAB_AUTO_IMPORT = _IPYTHON_VERSION < (9, 3)
+
+# Prompts that we expect for.
+_IPYTHON_PROMPT1 = br"\n\r?In \[([0-9]+)\]: "
+_IPYTHON_PROMPT2 = br"\n\r?   [.][.][.]+: "
+_PYTHON_PROMPT = br">>> "
+_IPDB_PROMPT = br"\nipdb> "
+_PDB_PROMPT = br"\n\(Pdb\) "
+_IPYTHON_PROMPTS = [_IPYTHON_PROMPT1,
+                    _IPYTHON_PROMPT2,
+                    _PYTHON_PROMPT,
+                    _IPDB_PROMPT,
+                    _PDB_PROMPT]
+# Currently _interact_ipython() assumes the first is "In [nn]:"
+assert b"In " in _IPYTHON_PROMPTS[0]
 
 
 @contextmanager
@@ -161,10 +182,11 @@ def assert_match(result, expected):
     expected = dedent(expected.decode('utf-8')).strip().encode('utf-8')
     parts = expected.split(b"...")
     regexp_parts = [re.escape(parts[0])]
-    for s in parts[1:]:
-        if re.match(b":( |$)", s, re.M) and regexp_parts[-1] == b"  ":
-            # Treat "\n  ...: " specially; don't make it a glob.
-            regexp_parts.append(b"...")
+    for prev, s in zip(parts, parts[1:]):
+        if re.match(b":( |$)", s, re.M) and prev.endswith(b"  "):
+            # "   ...: " is IPython's continuation prompt; match its dots
+            # literally rather than as a wildcard, we need to escape.
+            regexp_parts.append(re.escape(b"..."))
             regexp_parts.append(re.escape(s))
         elif s.startswith(b"."):
             regexp_parts.append(b"(?:.|\n)*")
@@ -212,6 +234,15 @@ def assert_match(result, expected):
                 expected.decode('utf-8').splitlines(), result.decode('utf-8').splitlines()))
         msg = "\n".join(msg)
         pytest.fail(msg)
+
+
+def test_selftest_assert_match_continuation_prompt():
+    """
+    This is mostly to have coverage of assert_match
+    """
+    assert_match(b"In [1]: a\n   ...: b", b"In [1]: a\n   ...: b")
+    with assert_fail():
+        assert_match(b"In [1]: a\n   xyz: b", b"In [1]: a\n   ...: b")
 
 
 def parse_template(template, clear_tab_completions=False):
@@ -451,64 +482,15 @@ def test_lazy_import_ipython_1():
     check_call(["python", "-c", pycmd])
 
 
-def _parse_version(version_string):
+
+
+def _build_pythonpath(extra: Optional[Filename] = None) -> str:
     """
-      >>> _parse_version("1.2.3")
-      (1, 2, 3)
-
-      >>> _parse_version("1.2a.3b")
-      (1, 2, 'a', 3, 'b')
-    """
-    result = []
-    for part in version_string.split("."):
-        m = re.match("^([0-9]*)(.*)$", part)
-        if m.group(1):
-            result.append(int(m.group(1)))
-        if m.group(2):
-            result.append(m.group(2))
-    return tuple(result)
-
-
-try:
-    _IPYTHON_VERSION = IPython.version_info
-except AttributeError:
-    _IPYTHON_VERSION = _parse_version(IPython.__version__)
-
-
-# `policy_overrides` and `auto_import_method` were added in IPython 9.3
-_SUPPORTS_TAB_AUTO_IMPORT = _IPYTHON_VERSION < (9, 3)
-
-# Prompts that we expect for.
-_IPYTHON_PROMPT1 = br"\n\r?In \[([0-9]+)\]: "
-_IPYTHON_PROMPT2 = br"\n\r?   [.][.][.]+: "
-_PYTHON_PROMPT = br">>> "
-_IPDB_PROMPT = br"\nipdb> "
-_PDB_PROMPT = br"\n\(Pdb\) "
-_IPYTHON_PROMPTS = [_IPYTHON_PROMPT1,
-                    _IPYTHON_PROMPT2,
-                    _PYTHON_PROMPT,
-                    _IPDB_PROMPT,
-                    _PDB_PROMPT]
-# Currently _interact_ipython() assumes the first is "In [nn]:"
-assert b"In " in _IPYTHON_PROMPTS[0]
-
-
-def _build_pythonpath(PYTHONPATH) -> str:
-    """
-    Build PYTHONPATH value to use.
-
-    :rtype:
-      ``str``
+    Build PYTHONPATH value to use, optionally with an ``extra`` directory.
     """
     pypath = [os.path.dirname(os.path.dirname(pyflyby.__file__))]
-    if isinstance(PYTHONPATH, Filename):
-        PYTHONPATH = [str(PYTHONPATH)]
-    if isinstance(PYTHONPATH, str):
-        PYTHONPATH = [PYTHONPATH]
-    for p in PYTHONPATH:
-        assert isinstance(p, str)
-    PYTHONPATH = [str(Filename(d)) for d in PYTHONPATH]
-    pypath += PYTHONPATH
+    if extra is not None:
+        pypath.append(str(extra))
     pypath += os.environ["PYTHONPATH"].split(":")
     return ":".join(pypath)
 
@@ -656,6 +638,13 @@ class AnsiFilterDecoder(object):
         return arg
 
 
+def test_selftest_AnsiFilterDecoder_split_escape():
+    # Whether a read ends mid-sequence depends on timing, so test it directly.
+    decoder = AnsiFilterDecoder()
+    assert decoder.decode(b"a\x1b[3") == b"a"
+    assert decoder.decode(b"1mb") == b"b"
+
+
 class MySpawn(pexpect.spawn):
 
     def __init__(self, *args, **kwargs):
@@ -704,7 +693,7 @@ def IPythonCtx(prog="ipython",
                autocall=False,
                frontend=None,
                ipython_dir=None,
-               PYTHONPATH=[],
+               PYTHONPATH: Optional[Filename] = None,
                PYFLYBY_PATH=PYFLYBY_PATH,
                PYFLYBY_LOG_LEVEL=""):
     """
