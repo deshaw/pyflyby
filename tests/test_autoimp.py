@@ -952,7 +952,7 @@ def test_find_missing_imports_code_1():
 
 
 def test_find_missing_imports_code_args_1():
-    def f(x, y, *a, **k):
+    def f(x, y, *a, **k):  # pragma: no cover (only compiled, never called)
         return g(x, y, z, a, k) # noqa: F821
     result   = find_missing_imports(f.__code__, [{}])
     result   = _dilist2strlist(result)
@@ -961,7 +961,7 @@ def test_find_missing_imports_code_args_1():
 
 
 def test_find_missing_imports_code_use_after_import_1():
-    def f():
+    def f():  # pragma: no cover (only compiled, never called)
         import foo
         foo.bar()
     result   = find_missing_imports(f.__code__, [{}])
@@ -979,7 +979,7 @@ def test_find_missing_imports_code_lambda_scope_1():
 
 
 def test_find_missing_imports_code_conditional_1():
-    def f():
+    def f():  # pragma: no cover (only compiled, never called)
         y0 = x0          # noqa: F821
         if c:            # noqa: F821
             y1 = y0 + x1 # noqa: F821
@@ -994,7 +994,7 @@ def test_find_missing_imports_code_conditional_1():
 
 
 def test_find_missing_imports_code_loop_1():
-    def f():
+    def f():  # pragma: no cover (only compiled, never called)
         for i in range(10):
             if i > 0:
                 use(x)     # noqa: F821
