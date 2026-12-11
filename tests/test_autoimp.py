@@ -1922,8 +1922,7 @@ def test_scan_for_import_issues_comprehension_attribute_missing_1():
         [123 for xx.yy in []]
     """)
     missing, unused = scan_for_import_issues(code, parse_docstrings=True)
-    assert missing == [(3, DottedIdentifier('xx'))]
-    assert unused == []
+    assert (missing, unused) == ([(3, DottedIdentifier('xx'))], [])
 
 # this is now an XPASS, check that it's passing everywhere in CI
 # @pytest.mark.xfail
@@ -2210,12 +2209,9 @@ def test_load_symbol_wrap_exc_1():
         def __getattr__(self, k):
             1/0
     ns = [{"foo": Foo89503828()}]
-    try:
+    with pytest.raises(LoadSymbolError) as e:
         load_symbol("foo.bar", ns)
-    except LoadSymbolError as e:
-        assert type(e.__cause__) == ZeroDivisionError
-    else:
-        assert False
+    assert type(e.value.__cause__) == ZeroDivisionError
 
 
 def test_load_symbol_wrap_exc_eval_1():
@@ -2223,12 +2219,9 @@ def test_load_symbol_wrap_exc_eval_1():
         return 1 / 0
 
     ns = [{"foo": foo31617859}]
-    try:
+    with pytest.raises(LoadSymbolError) as e:
         load_symbol("foo()", ns, allow_eval=True)
-    except LoadSymbolError as e:
-        assert type(e.__cause__) == ZeroDivisionError
-    else:
-        assert False
+    assert type(e.value.__cause__) == ZeroDivisionError
 
 
 def test_load_symbol_wrap_exc_eval_getattr_1():
@@ -2236,12 +2229,9 @@ def test_load_symbol_wrap_exc_eval_getattr_1():
         def __getattr__(self, k):
             1/0
     ns = [{"foo": Foo15356301()}]
-    try:
+    with pytest.raises(LoadSymbolError) as e:
         load_symbol("foo.bar", ns, allow_eval=True)
-    except LoadSymbolError as e:
-        assert type(e.__cause__) == ZeroDivisionError
-    else:
-        assert False
+    assert type(e.value.__cause__) == ZeroDivisionError
 
 
 def test_auto_eval_1():
