@@ -2,11 +2,9 @@ from __future__ import annotations
 
 from   contextlib               import contextmanager
 import os
-import pickle
 import pytest
 import random
 from   shutil                   import rmtree
-import subprocess
 import sys
 from   tempfile                 import mkdtemp
 from   textwrap                 import dedent
@@ -36,12 +34,6 @@ def tmpdir(request):
     return d
 
 
-def load_pkl(filename):
-    with open(filename, mode='rb') as f:
-        data = pickle.load(f)
-    return data
-
-
 def writetext(filename, text, mode='w'):
     text = dedent(text)
     assert isinstance(filename, Filename)
@@ -50,23 +42,8 @@ def writetext(filename, text, mode='w'):
     return filename
 
 
-@contextmanager
-def chdir(path):
-    old_cwd = os.getcwd()
-    os.chdir(str(path))
-    try:
-        yield
-    finally:
-        os.chdir(old_cwd)
-
-
 def get_random():
     return int(random.random() * 10 ** 9)
-
-
-def run_command(command):
-    result = subprocess.run(command, capture_output=True)
-    return result.stderr.decode('utf-8').strip().split('\n')
 
 
 @contextmanager
