@@ -124,7 +124,7 @@ def test_ImportDB_get_default_1():
     assert ImportDB(db) == db
 
 
-def import_ImportDB_memoized_1():
+def test_ImportDB_memoized_1():
     db1 = ImportDB.get_default('.')
     db2 = ImportDB.get_default('.')
     assert db1 is db2
