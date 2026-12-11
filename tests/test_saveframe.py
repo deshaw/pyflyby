@@ -217,6 +217,8 @@ def frames_local_variables_checker(pkg_name, filename, num_frames=None):
         expected_frame_keys = set(range(1, num_frames + 1))
         assert set(data.keys()) == expected_frame_keys
 
+    mod2 = __import__(f"{pkg_name}.pkg1.mod2", fromlist=['dummy'], level=0)
+
     # Check frame 1 (func3) variables
     if 1 in expected_frame_keys:
         vars = set(data[1]['variables'].keys())
@@ -232,7 +234,6 @@ def frames_local_variables_checker(pkg_name, filename, num_frames=None):
         vars.discard('saveframe')
         assert vars == {'self', 'var1', 'var2'}
         self_val = pickle.loads(data[2]['variables']['self'])
-        mod2 = __import__(f"{pkg_name}.pkg1.mod2", fromlist=['dummy'], level=0)
         assert isinstance(self_val, mod2.mod2_cls)
         assert pickle.loads(data[2]['variables']['var1']) == 'foo'
         assert pickle.loads(data[2]['variables']['var2']) == (4, 9, 10)
@@ -243,9 +244,6 @@ def frames_local_variables_checker(pkg_name, filename, num_frames=None):
         vars.discard('saveframe')
         assert vars == {'obj', 'var1', 'var2'}
         obj_val = pickle.loads(data[3]['variables']['obj'])
-        if 2 not in expected_frame_keys:
-            # Import mod2 if we haven't already
-            mod2 = __import__(f"{pkg_name}.pkg1.mod2", fromlist=['dummy'], level=0)
         assert isinstance(obj_val, mod2.mod2_cls)
         assert pickle.loads(data[3]['variables']['var1']) == 'func2'
         assert pickle.loads(data[3]['variables']['var2']) == 34
@@ -625,11 +623,9 @@ def test_saveframe_invalid_exclude_variables_3(tmpdir):
     assert str(err.value) == err_msg
 
 
-def test_saveframe_no_error_raised(tmpdir):
-    if hasattr(sys, "last_value"):
-        delattr(sys, "last_value")
-    if hasattr(sys, "last_exc"):
-        delattr(sys, "last_exc")
+def test_saveframe_no_error_raised(tmpdir, monkeypatch):
+    monkeypatch.delattr(sys, "last_value", raising=False)
+    monkeypatch.delattr(sys, "last_exc", raising=False)
     pkg_name = create_pkg(tmpdir)
     with pytest.raises(RuntimeError) as err:
         exec(f"from {pkg_name} import init_func2; init_func2()")
@@ -640,12 +636,10 @@ def test_saveframe_no_error_raised(tmpdir):
     assert str(err.value) == err_msg
 
 
-def test_saveframe_save_current_frame_basic(tmpdir):
+def test_saveframe_save_current_frame_basic(tmpdir, monkeypatch):
     # Ensure we don't have a leftover "last exception" state impacting behavior.
-    if hasattr(sys, "last_value"):
-        delattr(sys, "last_value")
-    if hasattr(sys, "last_exc"):
-        delattr(sys, "last_exc")
+    monkeypatch.delattr(sys, "last_value", raising=False)
+    monkeypatch.delattr(sys, "last_exc", raising=False)
 
     filename = str(tmpdir / f"saveframe_{get_random()}.pkl")
     # Capture the exact line number of the subsequent saveframe() call.
