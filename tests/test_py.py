@@ -52,12 +52,7 @@ def flatten(args):
         if isinstance(arg, str):
             result.append(arg)
         else:
-            try:
-                it = iter(arg)
-            except TypeError:
-                result.append(arg)
-            else:
-                result.extend(flatten(it))
+            result.extend(flatten(arg))
     return result
 
 
@@ -114,9 +109,6 @@ def _py_internal_1(
     pythonpath = _build_pythonpath(environment.pop('PYTHONPATH', None))
     pyflyby_path = environment.pop("PYFLYBY_PATH", PYFLYBY_PATH)
     environment.pop('PYTHONSTARTUP', None)
-
-    if isinstance(pyflyby_path, str):
-        pyflyby_path = Filename(pyflyby_path)
 
     env = dict(os.environ) | environment
     env['PYFLYBY_PATH'] = str(pyflyby_path)
@@ -2374,11 +2366,7 @@ def test_virtualenv_recognized(tmpdir, monkeypatch):
         # (because both are called in subprocesses, which means that e.g.
         # the pyenv bin path won't be included in the subprocess call but
         # will be in the pytest call that runs this test)
-        if path not in no_venv_stdout:
-            assert path not in venv_stdout
-        else:
-            assert path in venv_stdout
-            assert path in no_venv_stdout
+        assert (path in no_venv_stdout) == (path in venv_stdout), path
 
     # Check that sys.path of the non-virtualenv appears
     # in the sys.path of the virtualenv
@@ -2415,18 +2403,19 @@ def test_beartype_with_forward_reference_1(tmp):
     assert "BeartypeCallHintForwardRefException" not in result
     assert "beartypeok" in result
 
+def _ptrace_unrestricted() -> bool:
+    scope = Path("/proc/sys/kernel/yama/ptrace_scope")
+    return scope.exists() and scope.read_text().strip() == "0"
+
+
 @pytest.mark.skipif(shutil.which("gdb") is None, reason="gdb is required for this test")
 @pytest.mark.skipif(sys.platform == "darwin", reason="test not applicable on macOS")
+@pytest.mark.skipif(_ptrace_unrestricted(),
+                    reason="ptrace is allowed without elevated user permissions")
 def test_inject_insufficient_permissions():
     """Test that having insufficient permissions for gdb to attach triggers an error."""
     with subprocess.Popen(["python", "-c", "import time; time.sleep(20)"]) as child:
         try:
-            with open("/proc/sys/kernel/yama/ptrace_scope") as f:
-                if f.read().strip() == "0":
-                    pytest.skip(
-                        reason="ptrace is allowed without elevated user permissions"
-                    )
-
             # Should fail due to permissions
             with pytest.raises(Exception):
                 inject(child.pid, [])
