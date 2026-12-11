@@ -891,7 +891,7 @@ def test_debug_filetype_with_py():
         assert expected in output_result.decode()
 
 
-@pytest.mark.skip(reason='disable sorting for time being until 287 fixed')
+@pytest.mark.xfail(strict=True, reason='sorting disabled for the time being until 287 fixed')
 def test_tidy_imports_sorting():
     with tempfile.NamedTemporaryFile(suffix=".py", mode="w+") as f:
         f.write(
