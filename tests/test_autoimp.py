@@ -2574,36 +2574,21 @@ def test_auto_import_nameerror_1(tpp, pyflyby_log):
     assert err.exc_info
 
 
-def test_post_import_hook_incomplete_import():
-    db = ImportDB('import glob')
-    expected = Import('import glob')
-    def test_hook(val):
-        assert val == expected
-    auto_import("glob.glob('*')", [{}], db=db, post_import_hook=test_hook)
-
-
-def test_post_import_hook_alias_import():
-    db = ImportDB('import numpy as np')
-    expected = Import('import numpy as np')
-    def test_hook(val):
-        assert val == expected
-    auto_import("np", [{}], db=db, post_import_hook=test_hook)
-
-
-def test_post_import_hook_from_statement():
-    db = ImportDB('from numpy import compat')
-    expected = Import('from numpy import compat')
-    def test_hook(val):
-        assert val == expected
-    auto_import("compat", [{}], db=db, post_import_hook=test_hook)
-
-
-def test_post_import_hook_fullname():
-    db = ImportDB('import numpy.compat')
-    expected = Import('import numpy.compat')
-    def test_hook(val):
-        assert val == expected
-    auto_import("numpy.compat", [{}], db=db, post_import_hook=test_hook)
+@pytest.mark.parametrize(
+    "db_line, expression",
+    [
+        pytest.param("import glob", "glob.glob('*')", id="incomplete_import"),
+        pytest.param("import numpy as np", "np", id="alias_import"),
+        pytest.param("from numpy import linalg", "linalg", id="from_statement"),
+        pytest.param("import numpy.linalg", "numpy.linalg", id="fullname"),
+    ],
+)
+def test_post_import_hook(db_line, expression):
+    hook_calls = []
+    auto_import(
+        expression, [{}], db=ImportDB(db_line), post_import_hook=hook_calls.append
+    )
+    assert hook_calls == [Import(db_line)]
 
 
 def test_namespace_package(tpp, pyflyby_log):
