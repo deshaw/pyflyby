@@ -600,6 +600,51 @@ def test_find_missing_imports_pep695_decorator_not_in_type_param_scope_1():
     assert result == ["T"]
 
 
+@requires_pep695
+def test_find_missing_imports_pep695_params_do_not_shadow_bounds_1():
+    # A parameter named like a bound does not define the bound's name.
+    code = dedent(
+        """
+        def f[T: Decimal](Decimal):
+            pass
+    """
+    )
+    result = _dilist2strlist(find_missing_imports(code, [{}]))
+    assert result == ["Decimal"]
+
+
+@requires_pep695
+def test_find_missing_imports_pep695_deferred_decorator_1():
+    # Deferred lookups in decorators do not see the type parameters.
+    code = dedent(
+        """
+        def deco(x):
+            return lambda f: f
+
+        @deco(lambda: T)
+        def f[T]():
+            pass
+    """
+    )
+    result = _dilist2strlist(find_missing_imports(code, [{}]))
+    assert result == ["T"]
+
+
+@requires_pep695
+def test_scan_for_import_issues_pep695_type_alias_shadows_import_1():
+    # The value of a type alias is evaluated lazily, after the alias is
+    # bound, so ``Decimal`` there is the alias and the import is unused.
+    code = dedent(
+        """
+        from decimal import Decimal
+        type Decimal = list[Decimal]
+    """
+    )
+    missing, unused = scan_for_import_issues(code, [{}])
+    assert missing == []
+    assert [str(u[1]) for u in unused] == ["from decimal import Decimal"]
+
+
 @pytest.mark.skipif(
     sys.version_info < (3, 13), reason="PEP 696 defaults require Python 3.13+"
 )

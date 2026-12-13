@@ -30,8 +30,8 @@ import sys
 import types
 from   types                    import EllipsisType, NoneType
 from   typing                   import (Any, Callable, Dict, Iterator, List,
-                                        NamedTuple, Optional, Sequence, Set,
-                                        Tuple, Union)
+                                        NamedTuple, Optional, Set, Tuple,
+                                        Union)
 
 
 if sys.version_info >= (3, 13):
@@ -912,8 +912,8 @@ class _MissingImportFinder:
         for type_param in type_params:
             self._visit_Store(type_param.name)  # type: ignore[attr-defined]
         for type_param in type_params:
-            for field in ("bound", "default_value"):
-                value = getattr(type_param, field, None)
+            for attr in ("bound", "default_value"):
+                value = getattr(type_param, attr, None)
                 if value is not None:
                     with self._annotation_context():
                         self.visit(value)
@@ -922,11 +922,13 @@ class _MissingImportFinder:
         # ``type Name[T] = value``: the type parameters are visible only in
         # ``value``, which is evaluated lazily in its own scope.
         assert node._fields == ('name', 'type_params', 'value'), node._fields
+        # The value is evaluated lazily, after the alias is bound, so a name
+        # in it that matches the alias refers to the alias itself.
+        self._visit_Store(node.name.id)  # type: ignore[attr-defined]
         with self._NewScopeCtx(include_class_scopes=True, check_unused_imports=False):
             self._visit_type_params(node.type_params)  # type: ignore[attr-defined]
             with self._annotation_context():
                 self.visit(node.value)  # type: ignore[attr-defined]
-        self._visit_Store(node.name.id)  # type: ignore[attr-defined]
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
         logger.debug("visit_ClassDef(%r)", node)
@@ -993,29 +995,49 @@ class _MissingImportFinder:
             if self._in_class_def:
                 self.scopestack[-1]["__class__"] = None  # we just need to to be defined
             self.visit(node.decorator_list)
-            # PEP 695: ``def f[T](x: T) -> T`` binds T for the signature and
-            # body. Defaults are still visited one scope up (see
-            # visit_arguments), which matches Python, where they cannot see T.
-            self._visit_type_params(getattr(node, "type_params", []))
-            # The signature's annotations are not class-level annotations.
-            old_in_class_body = self._in_class_body
-            self._in_class_body = False
-            self.visit(node.args)
-            if node.returns:
-                with self._annotation_context(
-                    typing_only=self._signature_annotations_are_typing_only()
-                ):
-                    self.visit(node.returns)
-            self._visit_typecomment(node.type_comment)
-            old_in_FunctionDef = self._in_FunctionDef
-            self._in_FunctionDef = True
-            with self._NewScopeCtx(unhide_classdef=True, scope_name=node.name):
-                if not self._in_class_def:
-                    self._visit_Store(node.name)
-                self.visit(node.body)
-            self._in_FunctionDef = old_in_FunctionDef
-            self._in_class_body = old_in_class_body
+            type_params = getattr(node, "type_params", None)
+            if not type_params:
+                self._visit_FunctionDef_signature_and_body(node, node.args)
+            else:
+                # PEP 695: ``def f[T](x: T) -> T`` binds T in its own scope,
+                # visible to the signature and body. Decorators and parameter
+                # defaults are evaluated outside it, and the parameters
+                # (bound inside it) must not shadow names in the bounds.
+                with self._UpScopeCtx():
+                    self.visit(node.args.defaults)
+                    for default in node.args.kw_defaults:
+                        if default:
+                            self.visit(default)
+                args = copy.copy(node.args)
+                args.defaults = []
+                args.kw_defaults = [None] * len(args.kw_defaults)
+                with self._NewScopeCtx(include_class_scopes=True, check_unused_imports=False):
+                    self._visit_type_params(type_params)
+                    with self._NewScopeCtx(include_class_scopes=True):
+                        self._visit_FunctionDef_signature_and_body(node, args)
         self._visit_Store(node.name)
+
+    def _visit_FunctionDef_signature_and_body(
+        self, node: Union[ast.FunctionDef, ast.AsyncFunctionDef], args: ast.arguments
+    ) -> None:
+        # The signature's annotations are not class-level annotations.
+        old_in_class_body = self._in_class_body
+        self._in_class_body = False
+        self.visit(args)
+        if node.returns:
+            with self._annotation_context(
+                typing_only=self._signature_annotations_are_typing_only()
+            ):
+                self.visit(node.returns)
+        self._visit_typecomment(node.type_comment)
+        old_in_FunctionDef = self._in_FunctionDef
+        self._in_FunctionDef = True
+        with self._NewScopeCtx(unhide_classdef=True, scope_name=node.name):
+            if not self._in_class_def:
+                self._visit_Store(node.name)
+            self.visit(node.body)
+        self._in_FunctionDef = old_in_FunctionDef
+        self._in_class_body = old_in_class_body
 
     def visit_Lambda(self, node: ast.Lambda) -> None:
         # Like FunctionDef, but without the decorator_list or name.
