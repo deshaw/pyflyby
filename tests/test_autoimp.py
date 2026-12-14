@@ -501,6 +501,164 @@ def test_find_missing_imports_class_base_1():
     assert expected == result
 
 
+requires_pep695 = pytest.mark.skipif(
+    sys.version_info < (3, 12), reason="PEP 695 syntax requires Python 3.12+"
+)
+
+
+@requires_pep695
+def test_find_missing_imports_pep695_function_type_param_1():
+    # The type parameter T is bound by the def, not imported.
+    code = dedent(
+        """
+        def first[T](xs: list[T]) -> T:
+            y: T = xs[0]
+            return y
+    """
+    )
+    result = _dilist2strlist(find_missing_imports(code, [{}]))
+    assert result == []
+
+
+@requires_pep695
+def test_find_missing_imports_pep695_type_param_shadows_known_name_1():
+    # A type parameter named like a known import must not trigger that
+    # import (e.g. "from pandas import Series").
+    code = dedent(
+        """
+        def total[Number](xs: list[Number]) -> Number:
+            return sum(xs)
+
+        class Table[Series](list[Series]):
+            rows: list[Series]
+            def first(self) -> Series:
+                return self.rows[0]
+
+        type Pair[DataFrame] = tuple[DataFrame, DataFrame]
+    """
+    )
+    result = _dilist2strlist(find_missing_imports(code, [{}]))
+    assert result == []
+
+
+@requires_pep695
+def test_find_missing_imports_pep695_type_param_scope_ends_1():
+    # Type parameters are not visible outside the def/class/type alias.
+    code = dedent(
+        """
+        def f[T](x: T) -> T:
+            return x
+
+        class C[S]:
+            pass
+
+        type A[U] = list[U]
+
+        T, S, U
+    """
+    )
+    result = _dilist2strlist(find_missing_imports(code, [{}]))
+    assert result == ["S", "T", "U"]
+
+
+@requires_pep695
+def test_find_missing_imports_pep695_type_param_bound_1():
+    # Bounds and constraints are real loads.
+    code = dedent(
+        """
+        def f[T: Decimal, S: (Fraction, int)](x: T, y: S) -> T:
+            return x
+    """
+    )
+    result = _dilist2strlist(find_missing_imports(code, [{}]))
+    assert result == ["Decimal", "Fraction"]
+
+
+@requires_pep695
+def test_find_missing_imports_pep695_default_not_in_type_param_scope_1():
+    # Parameter defaults are evaluated outside the type parameter scope.
+    code = dedent(
+        """
+        def f[T](x=T):
+            return x
+    """
+    )
+    result = _dilist2strlist(find_missing_imports(code, [{}]))
+    assert result == ["T"]
+
+
+@requires_pep695
+def test_find_missing_imports_pep695_decorator_not_in_type_param_scope_1():
+    code = dedent(
+        """
+        @T
+        class C[T]:
+            pass
+    """
+    )
+    result = _dilist2strlist(find_missing_imports(code, [{}]))
+    assert result == ["T"]
+
+
+@requires_pep695
+def test_find_missing_imports_pep695_params_do_not_shadow_bounds_1():
+    # A parameter named like a bound does not define the bound's name.
+    code = dedent(
+        """
+        def f[T: Decimal](Decimal):
+            pass
+    """
+    )
+    result = _dilist2strlist(find_missing_imports(code, [{}]))
+    assert result == ["Decimal"]
+
+
+@requires_pep695
+def test_find_missing_imports_pep695_deferred_decorator_1():
+    # Deferred lookups in decorators do not see the type parameters.
+    code = dedent(
+        """
+        def deco(x):
+            return lambda f: f
+
+        @deco(lambda: T)
+        def f[T]():
+            pass
+    """
+    )
+    result = _dilist2strlist(find_missing_imports(code, [{}]))
+    assert result == ["T"]
+
+
+@requires_pep695
+def test_scan_for_import_issues_pep695_type_alias_shadows_import_1():
+    # The value of a type alias is evaluated lazily, after the alias is
+    # bound, so ``Decimal`` there is the alias and the import is unused.
+    code = dedent(
+        """
+        from decimal import Decimal
+        type Decimal = list[Decimal]
+    """
+    )
+    missing, unused = scan_for_import_issues(code, [{}])
+    assert missing == []
+    assert [str(u[1]) for u in unused] == ["from decimal import Decimal"]
+
+
+@pytest.mark.skipif(
+    sys.version_info < (3, 13), reason="PEP 696 defaults require Python 3.13+"
+)
+def test_find_missing_imports_pep696_type_param_default_1():
+    code = dedent(
+        """
+        class Box[T = Decimal]:
+            item: T
+    """
+    )
+    result = _dilist2strlist(find_missing_imports(code, [{}]))
+    assert result == ["Decimal"]
+
+
 def test_find_missing_imports_class_name_2():
     code = dedent(
         """
