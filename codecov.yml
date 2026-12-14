@@ -29,6 +29,7 @@ component_management:
         - "tests/**"
 
 codecov:
+  branch: main
   notify:
     after_n_builds: 6
 comment:
