@@ -440,6 +440,57 @@ def test_selftest_render_tab_autoimport_chunking(split):
     assert _clean_ipython_output(out).rstrip(b"\n") == _TAB_AUTOIMPORT_EXPECTED
 
 
+enter_alternate_screen = "\x1b[?1049h"
+exit_alternate_screen = "\x1b[?1049l"
+
+
+def test_selftest_render_alt_screen():
+    # A pager (alternate screen) is spliced into the transcript where it was
+    # shown, and the main screen carries on afterwards.
+    raw = (f"In [1]: x?\r\n"
+           f"{enter_alternate_screen}pager text{exit_alternate_screen}"
+           f"In [2]: ").encode()
+    assert _render_pty_output(raw) == b"In [1]: x?\npager text\nIn [2]:\n"
+
+
+def test_selftest_render_alt_screen_unterminated():
+    # The child died while in the pager: the pager content is still kept.
+    raw = f"In [1]: x?\r\n{enter_alternate_screen}pager text".encode()
+    assert _render_pty_output(raw) == b"In [1]: x?\npager text\n"
+
+
+def test_selftest_wait_for_output_stops_at_eof():
+    # Once the child has hit EOF there is nothing left to wait for: return
+    # immediately instead of trying to read.
+    class _ExitedChild:
+        flag_eof = True
+
+        def read_nonblocking(self, *args, **kwargs):  # pragma: no cover
+            raise AssertionError("should not read after EOF")
+
+    _wait_for_output(_ExitedChild(), timeout=60)
+
+
+@pytest.mark.parametrize("bad_frontend", ["bogus"])
+def test_selftest_interpret_frontend_arg_rejects(bad_frontend):
+    with pytest.raises(ValueError, match="bad frontend"):
+        _interpret_frontend_arg(bad_frontend)
+
+
+def test_selftest_ipython_ctx_wraps_pexpect_errors(capsys):
+    # A pexpect error inside IPythonCtx is reported (with the output so far)
+    # and re-raised as ExpectError naming the command that was spawned.
+    with pytest.raises(ExpectError) as excinfo:
+        with IPythonCtx():
+            raise pexpect.TIMEOUT("simulated timeout")
+    assert excinfo.value.e.__class__ is pexpect.TIMEOUT
+    assert str(excinfo.value).startswith("TIMEOUT in ")
+    assert "ipython" in str(excinfo.value)
+    out = capsys.readouterr().out
+    assert "Error: TIMEOUT" in out
+    assert "simulated timeout" in out
+
+
 def test_selftest_assert_match_1():
     expected = b"""
         hello
@@ -2195,7 +2246,7 @@ def test_complete_symbol_eval_autoimport_1(frontend, evaluation):
 
     try:
         ipython(template.format(evaluation, scenario_a), frontend=frontend)
-    except pytest.fail.Exception:
+    except pytest.fail.Exception:  # pragma: no cover (timing-dependent fallback)
         ipython(template.format(evaluation, scenario_b), frontend=frontend)
 
 
@@ -3369,7 +3420,7 @@ def test_debug_postmortem_tab_completion_1(frontend):
         [PYFLYBY] import base64"""
     try:
         ipython(template.format(scenario_a), frontend=frontend)
-    except pytest.fail.Exception:
+    except pytest.fail.Exception:  # pragma: no cover (timing-dependent fallback)
         ipython(template.format(scenario_b), frontend=frontend)
 
 
