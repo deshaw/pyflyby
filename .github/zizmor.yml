@@ -1,0 +1,7 @@
+# zizmor configuration: https://docs.zizmor.sh/configuration/
+rules:
+  # Require every `uses:` to be pinned to a full commit SHA (dependabot keeps them fresh).
+  unpinned-uses:
+    config:
+      policies:
+        "*": hash-pin
