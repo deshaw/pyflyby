@@ -900,15 +900,60 @@ class _MissingImportFinder:
             for e in node.value.elts:
                 self._visit_Load_defered_global(e.value)  # type: ignore[attr-defined]
 
+    def _visit_type_params(self, type_params: Sequence[ast.AST]) -> None:
+        """
+        Visit PEP 695 type parameters (``def f[T]``, ``class C[T]``,
+        ``type A[T] = ...``).
+
+        The parameter names are bound in the current scope, so uses of them
+        in the signature, bases or body are not reported as missing imports.
+        Their bounds, constraints and defaults (PEP 696) are loads.
+        """
+        for type_param in type_params:
+            self._visit_Store(type_param.name)  # type: ignore[attr-defined]
+        for type_param in type_params:
+            for attr in ("bound", "default_value"):
+                value = getattr(type_param, attr, None)
+                if value is not None:
+                    with self._annotation_context():
+                        self.visit(value)
+
+    def visit_TypeAlias(self, node: ast.AST) -> None:
+        # ``type Name[T] = value``: the type parameters are visible only in
+        # ``value``, which is evaluated lazily in its own scope.
+        assert node._fields == ('name', 'type_params', 'value'), node._fields
+        # The value is evaluated lazily, after the alias is bound, so a name
+        # in it that matches the alias refers to the alias itself.
+        self._visit_Store(node.name.id)  # type: ignore[attr-defined]
+        with self._NewScopeCtx(include_class_scopes=True, check_unused_imports=False):
+            self._visit_type_params(node.type_params)  # type: ignore[attr-defined]
+            with self._annotation_context():
+                self.visit(node.value)  # type: ignore[attr-defined]
+
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
         logger.debug("visit_ClassDef(%r)", node)
         if sys.version_info > (3,12):
-            # we don't visit type_params, so autoimport won't work yet for type annotations
             assert node._fields == ('name', 'bases', 'keywords', 'body', 'decorator_list', 'type_params'), node._fields
+            if node.type_params:
+                # PEP 695: type parameters are visible to the bases, keywords
+                # and body, but not to the decorators or the enclosing scope.
+                self.visit(node.decorator_list)
+                with self._NewScopeCtx(include_class_scopes=True, check_unused_imports=False):
+                    self._visit_type_params(node.type_params)
+                    self._visit_ClassDef_inner(node, visit_decorators=False)
+                self._remove_from_missing_imports(node.name)
+                self._visit_Store(node.name)
+                return
         else:
             assert node._fields == ('name', 'bases', 'keywords', 'body', 'decorator_list'), node._fields
+        self._visit_ClassDef_inner(node, visit_decorators=True)
+        self._remove_from_missing_imports(node.name)
+        self._visit_Store(node.name)
+
+    def _visit_ClassDef_inner(self, node: ast.ClassDef, visit_decorators: bool) -> None:
         self.visit(node.bases)
-        self.visit(node.decorator_list)
+        if visit_decorators:
+            self.visit(node.decorator_list)
         # The class's name is only visible to others (not to the body to the
         # class), but is accessible in the methods themselves. See https://github.com/deshaw/pyflyby/issues/147
         self.visit(node.keywords)
@@ -926,8 +971,6 @@ class _MissingImportFinder:
             self._in_class_body = old_in_class_body
             self._in_class_def -= 1
         assert self._in_class_def >= 0
-        self._remove_from_missing_imports(node.name)
-        self._visit_Store(node.name)
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
         return self.visit_FunctionDef(node)
@@ -943,7 +986,6 @@ class _MissingImportFinder:
         #   - Store the name in the current scope (but not visibly to
         #     args/decorator_list).
         if sys.version_info > (3, 12):
-            # we don't visit type_params, so autoimport won't work yet for type annotations
             assert node._fields ==  ('name', 'args', 'body', 'decorator_list', 'returns', 'type_comment', 'type_params'), node._fields
         else:
             assert node._fields ==  ('name', 'args', 'body', 'decorator_list', 'returns', 'type_comment'), node._fields
@@ -953,25 +995,49 @@ class _MissingImportFinder:
             if self._in_class_def:
                 self.scopestack[-1]["__class__"] = None  # we just need to to be defined
             self.visit(node.decorator_list)
-            # The signature's annotations are not class-level annotations.
-            old_in_class_body = self._in_class_body
-            self._in_class_body = False
-            self.visit(node.args)
-            if node.returns:
-                with self._annotation_context(
-                    typing_only=self._signature_annotations_are_typing_only()
-                ):
-                    self.visit(node.returns)
-            self._visit_typecomment(node.type_comment)
-            old_in_FunctionDef = self._in_FunctionDef
-            self._in_FunctionDef = True
-            with self._NewScopeCtx(unhide_classdef=True, scope_name=node.name):
-                if not self._in_class_def:
-                    self._visit_Store(node.name)
-                self.visit(node.body)
-            self._in_FunctionDef = old_in_FunctionDef
-            self._in_class_body = old_in_class_body
+            type_params = getattr(node, "type_params", None)
+            if not type_params:
+                self._visit_FunctionDef_signature_and_body(node, node.args)
+            else:
+                # PEP 695: ``def f[T](x: T) -> T`` binds T in its own scope,
+                # visible to the signature and body. Decorators and parameter
+                # defaults are evaluated outside it, and the parameters
+                # (bound inside it) must not shadow names in the bounds.
+                with self._UpScopeCtx():
+                    self.visit(node.args.defaults)
+                    for default in node.args.kw_defaults:
+                        if default:
+                            self.visit(default)
+                args = copy.copy(node.args)
+                args.defaults = []
+                args.kw_defaults = [None] * len(args.kw_defaults)
+                with self._NewScopeCtx(include_class_scopes=True, check_unused_imports=False):
+                    self._visit_type_params(type_params)
+                    with self._NewScopeCtx(include_class_scopes=True):
+                        self._visit_FunctionDef_signature_and_body(node, args)
         self._visit_Store(node.name)
+
+    def _visit_FunctionDef_signature_and_body(
+        self, node: Union[ast.FunctionDef, ast.AsyncFunctionDef], args: ast.arguments
+    ) -> None:
+        # The signature's annotations are not class-level annotations.
+        old_in_class_body = self._in_class_body
+        self._in_class_body = False
+        self.visit(args)
+        if node.returns:
+            with self._annotation_context(
+                typing_only=self._signature_annotations_are_typing_only()
+            ):
+                self.visit(node.returns)
+        self._visit_typecomment(node.type_comment)
+        old_in_FunctionDef = self._in_FunctionDef
+        self._in_FunctionDef = True
+        with self._NewScopeCtx(unhide_classdef=True, scope_name=node.name):
+            if not self._in_class_def:
+                self._visit_Store(node.name)
+            self.visit(node.body)
+        self._in_FunctionDef = old_in_FunctionDef
+        self._in_class_body = old_in_class_body
 
     def visit_Lambda(self, node: ast.Lambda) -> None:
         # Like FunctionDef, but without the decorator_list or name.
